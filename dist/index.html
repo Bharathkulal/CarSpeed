@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a1628" />
+    <title>HIGHWAY RUSH 3D</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800;900&family=Rajdhani:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-DOuNH3qC.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DG78DuaO.css">
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D WebGL Canvas Mount -->
+      <div id="game-canvas-container" aria-label="Highway Rush 3D game canvas"></div>
+
+      <!-- Nitro speed vignette overlay -->
+      <div id="speed-overlay" class="speed-overlay" aria-hidden="true"></div>
+
+      <!-- Flash effect on crash / pickup -->
+      <div id="flash-overlay" class="flash-overlay" aria-hidden="true"></div>
+
+      <!-- Floating feedback toast (e.g. NEAR MISS!) -->
+      <div id="feedback-toast" class="feedback-toast" aria-live="polite"></div>
+
+      <!-- WebGL Fallback Error -->
+      <div id="webgl-error" class="overlay-screen hidden" role="alert">
+        <div class="glass-card error-card">
+          <div class="error-icon">!</div>
+          <h2>WebGL Not Supported</h2>
+          <p id="webgl-error-message">
+            Your browser or device does not support WebGL 3D graphics. Please try a modern browser like Chrome, Firefox, Edge, or Safari with hardware acceleration enabled.
+          </p>
+        </div>
+      </div>
+
+      <!-- Top-right quick utility bar (Sound & Pause) -->
+      <div class="top-utility-bar">
+        <button
+          id="btn-sound"
+          class="icon-btn glass-pill"
+          type="button"
+          aria-label="Toggle sound"
+          title="Toggle sound"
+        >
+          <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <button
+          id="btn-pause"
+          class="icon-btn glass-pill hidden"
+          type="button"
+          aria-label="Pause game"
+          title="Pause (P)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+        </button>
+      </div>
+
+      <!-- MAIN MENU OVERLAY -->
+      <section id="menu-screen" class="overlay-screen menu-screen" aria-label="Main menu">
+        <div class="menu-header">
+          <div class="brand-badge">ENDLESS ARCADE RACER</div>
+          <h1 class="game-logo">
+            <span class="logo-main">HIGHWAY</span>
+            <span class="logo-sub">RUSH <span class="logo-3d">3D</span></span>
+          </h1>
+        </div>
+
+        <div class="menu-bottom">
+          <div class="menu-stats glass-panel">
+            <div class="stat-item">
+              <span class="stat-label">BEST SCORE</span>
+              <span id="menu-high-score" class="stat-value accent-blue">0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-item">
+              <span class="stat-label">BEST DISTANCE</span>
+              <span id="menu-best-distance" class="stat-value">0 m</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-item">
+              <span class="stat-label">BEST COINS</span>
+              <span id="menu-best-coins" class="stat-value accent-orange">0</span>
+            </div>
+          </div>
+
+          <button id="btn-play" class="btn-primary btn-play" type="button">
+            <span>PLAY GAME</span>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          </button>
+
+          <div class="controls-hint glass-panel">
+            <span><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> Steer</span>
+            <span><kbd>W</kbd>/<kbd>↑</kbd> Gas</span>
+            <span><kbd>S</kbd>/<kbd>↓</kbd> Brake</span>
+            <span><kbd>SPACE</kbd> Nitro</span>
+            <span><kbd>P</kbd> Pause</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- IN-GAME HUD -->
+      <section id="hud-screen" class="hud-screen hidden" aria-label="Game HUD">
+        <!-- Top-left Score & Distance -->
+        <div class="hud-top-left">
+          <div class="hud-card glass-panel">
+            <div class="hud-row">
+              <span class="hud-label">SCORE</span>
+              <span id="hud-score" class="hud-value hud-score-value">0</span>
+            </div>
+            <div class="hud-row hud-row-sub">
+              <div>
+                <span class="hud-label">DIST</span>
+                <span id="hud-distance" class="hud-value-sm">0 m</span>
+              </div>
+              <div>
+                <span class="hud-label">BEST</span>
+                <span id="hud-best" class="hud-value-sm accent-blue">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-coin-pill glass-pill">
+            <span class="coin-icon" aria-hidden="true"></span>
+            <span id="hud-coins" class="hud-coin-count">0</span>
+          </div>
+        </div>
+
+        <!-- Bottom-left Nitro Energy Bar -->
+        <div class="hud-bottom-left">
+          <div class="nitro-widget glass-panel">
+            <div class="nitro-header">
+              <span class="nitro-label">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                </svg>
+                NITRO
+              </span>
+              <span id="hud-nitro-text" class="nitro-pct">100%</span>
+            </div>
+            <div class="nitro-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="hud-nitro-track">
+              <div id="hud-nitro-fill" class="nitro-fill" style="width: 100%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom-right Speedometer -->
+        <div class="hud-bottom-right">
+          <div class="speedo-widget glass-panel" id="speedo-widget">
+            <svg class="speedo-svg" viewBox="0 0 140 90" aria-hidden="true">
+              <defs>
+                <linearGradient id="speedoGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#00d4ff" />
+                  <stop offset="65%" stop-color="#38bdf8" />
+                  <stop offset="100%" stop-color="#ff6b1a" />
+                </linearGradient>
+              </defs>
+              <path class="speedo-bg-arc" d="M 18 78 A 54 54 0 0 1 122 78" />
+              <path id="speedo-arc" class="speedo-fg-arc" d="M 18 78 A 54 54 0 0 1 122 78" stroke="url(#speedoGrad)" />
+            </svg>
+            <div class="speedo-readout">
+              <span id="hud-speed" class="speedo-value">0</span>
+              <span class="speedo-unit">KM/H</span>
+            </div>
+            <div id="hud-boost-tag" class="boost-tag hidden">NITRO BOOST</div>
+          </div>
+        </div>
+
+        <!-- Mobile Touch Controls -->
+        <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
+          <div class="touch-group touch-steer">
+            <button id="touch-left" class="touch-btn glass-panel" type="button" aria-label="Steer left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <button id="touch-right" class="touch-btn glass-panel" type="button" aria-label="Steer right">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
+
+          <div class="touch-group touch-pedals">
+            <button id="touch-nitro" class="touch-btn touch-nitro glass-panel" type="button" aria-label="Nitro boost">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+              <span>NOS</span>
+            </button>
+            <button id="touch-brake" class="touch-btn touch-brake glass-panel" type="button" aria-label="Brake">
+              <span>BRK</span>
+            </button>
+            <button id="touch-accel" class="touch-btn touch-accel glass-panel" type="button" aria-label="Accelerate">
+              <span>GAS</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAUSE OVERLAY -->
+      <section id="pause-screen" class="overlay-screen hidden" aria-label="Pause menu">
+        <div class="glass-card modal-card">
+          <div class="modal-eyebrow">RACE PAUSED</div>
+          <h2 class="modal-title">PAUSED</h2>
+          <div class="modal-stats">
+            <div class="modal-stat">
+              <span class="stat-label">DISTANCE</span>
+              <span id="pause-distance" class="stat-value">0 m</span>
+            </div>
+            <div class="modal-stat">
+              <span class="stat-label">COINS</span>
+              <span id="pause-coins" class="stat-value accent-orange">0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-resume" class="btn-primary" type="button">RESUME</button>
+            <button id="btn-pause-restart" class="btn-secondary" type="button">RESTART</button>
+            <button id="btn-pause-menu" class="btn-ghost" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- GAME OVER OVERLAY -->
+      <section id="gameover-screen" class="overlay-screen hidden" aria-label="Game over">
+        <div class="glass-card modal-card gameover-card">
+          <div class="modal-eyebrow crash-eyebrow">WRECKED</div>
+          <h2 class="modal-title">GAME OVER</h2>
+          <div id="new-record-badge" class="new-record-badge hidden">NEW HIGH SCORE!</div>
+
+          <div class="summary-grid">
+            <div class="summary-cell">
+              <span class="stat-label">SCORE</span>
+              <span id="go-score" class="summary-value accent-blue">0</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">BEST SCORE</span>
+              <span id="go-best" class="summary-value">0</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">DISTANCE</span>
+              <span id="go-distance" class="summary-value">0 m</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">COINS</span>
+              <span id="go-coins" class="summary-value accent-orange">0</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">TOP SPEED</span>
+              <span id="go-top-speed" class="summary-value">0 km/h</span>
+            </div>
+            <div class="summary-cell">
+              <span class="stat-label">NEAR MISSES</span>
+              <span id="go-near-misses" class="summary-value">0</span>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-restart" class="btn-primary" type="button">RACE AGAIN</button>
+            <button id="btn-gameover-menu" class="btn-ghost" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+  </body>
+</html>
