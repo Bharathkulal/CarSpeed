@@ -90,8 +90,11 @@ export class RoadGraph {
             shoulder: road.style.shoulder,
             surface: road.style.surface,
             tier: road.style.tier,
+            type: road.style.type,
+            roadId: road.id,
             name: road.name,
             heading: Math.atan2(b.x - a.x, b.z - a.z),
+            surfaceY: 0.08 + Math.max(0, road.style.tier) * 0.012,
           });
           this.insertSegmentIntoGrid(segIdx, a.x, a.z, b.x, b.z);
         }
@@ -178,10 +181,14 @@ export class RoadGraph {
   }
 
   /**
-   * Finds the nearest valid drivable road point & heading to target (x, z).
+   * Finds the nearest valid driveable road point & heading to target (x, z).
    * Falls back to global segment scan if far from grid cells.
    */
   findNearestValidRoad(tx = 0, tz = 0) {
+    return this.findNearestDriveableRoad(tx, tz);
+  }
+
+  findNearestDriveableRoad(tx = 0, tz = 0) {
     const local = this.querySurface(tx, tz);
     if (local.seg && local.dist < 140) {
       return {
@@ -189,26 +196,80 @@ export class RoadGraph {
         z: local.cz,
         heading: local.seg.heading,
         name: local.seg.name,
+        roadId: local.seg.roadId,
+        type: local.seg.type,
         width: local.seg.width,
+        surface: local.seg.surface,
+        surfaceY: local.seg.surfaceY ?? 0.08,
+        distFromCenterline: 0,
       };
     }
 
     let bestDistSq = Infinity;
-    let best = { x: 0, z: 0, heading: 0, name: null, width: 5 };
+    let best = null;
     for (const s of this.segments) {
       const res = distSqToSeg(tx, tz, s.ax, s.az, s.bx, s.bz);
       if (res.dSq < bestDistSq) {
         bestDistSq = res.dSq;
-        best = { x: res.cx, z: res.cz, heading: s.heading, name: s.name, width: s.width };
+        best = {
+          x: res.cx,
+          z: res.cz,
+          heading: s.heading,
+          name: s.name,
+          roadId: s.roadId,
+          type: s.type,
+          width: s.width,
+          surface: s.surface,
+          surfaceY: s.surfaceY ?? 0.08,
+          distFromCenterline: 0,
+        };
       }
+    }
+    if (!best) {
+      throw new Error('No driveable road segments available in map dataset.');
     }
     return best;
   }
 
   /**
-   * Finds an ideal real starting road near the map origin (Gudde Angadi–Bidkal Katte).
+   * Selects a wide, connected, clearly visible paved road near the origin (Gudde Angadi–Bidkal Katte)
+   * and places the car directly on its centerline facing along the road tangent.
    */
+  findSafeSpawnPoint(targetX = 0, targetZ = 0) {
+    let bestScore = -Infinity;
+    let best = null;
+
+    for (const s of this.segments) {
+      if (s.tier < 1 || s.surface !== 'asphalt') continue;
+      const mx = (s.ax + s.bx) * 0.5;
+      const mz = (s.az + s.bz) * 0.5;
+      const segLen = Math.hypot(s.bx - s.ax, s.bz - s.az);
+      if (segLen < 12) continue;
+      const dist = Math.hypot(mx - targetX, mz - targetZ);
+      if (dist > 1400) continue;
+
+      const score = s.tier * 120 + Math.min(segLen, 60) - dist * 0.25;
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          x: mx,
+          z: mz,
+          heading: s.heading,
+          name: s.name,
+          roadId: s.roadId,
+          type: s.type,
+          width: s.width,
+          surface: s.surface,
+          surfaceY: s.surfaceY ?? 0.08,
+          distFromCenterline: 0,
+        };
+      }
+    }
+
+    return best || this.findNearestDriveableRoad(targetX, targetZ);
+  }
+
   getDefaultSpawn() {
-    return this.findNearestValidRoad(0, 0);
+    return this.findSafeSpawnPoint(0, 0);
   }
 }

@@ -36,18 +36,21 @@ function createSignboardTexture(title, subtitle = '', bg = '#1f2937', accent = '
 
 /**
  * Generates:
- *  - Mapped OpenStreetMap shops (using REAL mapped names whenever available)
+ *  - Mapped OpenStreetMap shops (preserving real names)
  *  - Mapped amenities (bus stops, temples, schools, hospitals, fuel, restaurants...)
- *  - A few clearly labeled fictional Kannada-named roadside village stalls along the
- *    starting corridor (never claimed as real businesses!)
+ *  - Clearly labeled fictional Kannada roadside stalls near EVERY mapped village hub
  */
 export class ShopGenerator {
-  constructor(shops, amenities, roadGraph, scene) {
+  constructor(shops, amenities, roadGraph, scene, places = []) {
     this.scene = scene;
+    this.places = places;
     this.group = new THREE.Group();
+    this.group.name = 'shops-group';
     this.scene.add(this.group);
     this.poiList = [];
     this.colliders = [];
+    this.mappedShopCount = 0;
+    this.demoShopCount = 0;
 
     this.shutterMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5, metalness: 0.65 });
     this.woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.85 });
@@ -73,12 +76,10 @@ export class ShopGenerator {
     wall.receiveShadow = true;
     g.add(wall);
 
-    // Rolled metal shutter
     const shutter = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, 2.1, 0.14), this.shutterMat);
     shutter.position.set(0, 1.15, d * 0.5 + 0.04);
     g.add(shutter);
 
-    // Sloped corrugated awning
     const awning = new THREE.Mesh(
       new THREE.BoxGeometry(w + 0.4, 0.1, 1.55),
       new THREE.MeshStandardMaterial({ color: accent, roughness: 0.55 })
@@ -87,12 +88,10 @@ export class ShopGenerator {
     awning.rotation.x = 0.28;
     g.add(awning);
 
-    // Wooden counter/bench in front
     const bench = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.55, 0.55), this.woodMat);
     bench.position.set(-1.1, 0.28, d * 0.5 + 0.72);
     g.add(bench);
 
-    // Signboard
     const tex = createSignboardTexture(title, subtitle, bg, accent);
     const board = new THREE.Mesh(
       new THREE.BoxGeometry(w * 0.94, 1.0, 0.14),
@@ -147,7 +146,6 @@ export class ShopGenerator {
       const title = s.name || demo.name;
       const sub = s.name ? s.category.replace(/_/g, ' ').toUpperCase() : demo.sub;
 
-      // Keep off asphalt
       let px = s.x;
       let pz = s.z;
       const q = roadGraph.querySurface(px, pz);
@@ -155,8 +153,8 @@ export class ShopGenerator {
         const dx = px - q.cx;
         const dz = pz - q.cz;
         const dl = Math.hypot(dx, dz) || 1;
-        px = q.cx + (dx / dl) * (q.seg.halfWidth + 5.0);
-        pz = q.cz + (dz / dl) * (q.seg.halfWidth + 5.0);
+        px = q.cx + (dx / dl) * (q.seg.halfWidth + 5.2);
+        pz = q.cz + (dz / dl) * (q.seg.halfWidth + 5.2);
       }
 
       const shopMesh = this.buildShopMesh(title, sub, demo.bg, demo.accent);
@@ -165,6 +163,7 @@ export class ShopGenerator {
       this.group.add(shopMesh);
       this.colliders.push({ x: px, z: pz, radius: 3.1 });
       this.poiList.push({ id: s.id, name: title, category: s.category, x: px, z: pz, isGenerated: s.isGeneratedName });
+      this.mappedShopCount++;
     });
   }
 
@@ -206,16 +205,31 @@ export class ShopGenerator {
   }
 
   /**
-   * Adds 5 clearly labeled DEMO Kannada roadside village shops near the starting village road
-   * so players experience authentic Karnataka village shop atmosphere immediately.
+   * Places clearly marked DEMO Kannada roadside stalls near EVERY village hub
+   * (Origin/Gudde Angadi, Bidkal Katte, Basruru, Kundapura, Koteshwara, etc.).
    */
   buildDecorativeVillageStalls(roadGraph) {
-    let placed = 0;
-    for (let i = 3; i < roadGraph.segments.length && placed < FICTIONAL_KANNADA_SHOPS.length; i += 14) {
+    const hubs = [{ name: 'Origin', x: 0, z: 0 }, ...this.places];
+    const usedPerHub = new Map();
+
+    for (let i = 0; i < roadGraph.segments.length; i += 7) {
       const s = roadGraph.segments[i];
+      if (s.tier < 1) continue;
       const mx = (s.ax + s.bx) * 0.5;
       const mz = (s.az + s.bz) * 0.5;
-      if (Math.hypot(mx, mz) > 650 || s.tier < 1) continue;
+
+      let hub = null;
+      let bestD = 380;
+      for (const h of hubs) {
+        const d = Math.hypot(mx - h.x, mz - h.z);
+        if (d < bestD) {
+          bestD = d;
+          hub = h;
+        }
+      }
+      if (!hub) continue;
+      const count = usedPerHub.get(hub.name) || 0;
+      if (count >= 2) continue;
 
       const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
       if (len < 6) continue;
@@ -225,13 +239,14 @@ export class ShopGenerator {
       const pz = mz + nz * (s.halfWidth + 6.4);
       if (roadGraph.isNearRoad(px, pz, 3.8)) continue;
 
-      const d = FICTIONAL_KANNADA_SHOPS[placed];
+      const d = FICTIONAL_KANNADA_SHOPS[(this.demoShopCount) % FICTIONAL_KANNADA_SHOPS.length];
       const shop = this.buildShopMesh(d.name, d.sub, d.bg, d.accent);
       shop.position.set(px, 0, pz);
       shop.rotation.y = s.heading - Math.PI * 0.5;
       this.group.add(shop);
       this.colliders.push({ x: px, z: pz, radius: 3.1 });
-      placed++;
+      usedPerHub.set(hub.name, count + 1);
+      this.demoShopCount++;
     }
   }
 

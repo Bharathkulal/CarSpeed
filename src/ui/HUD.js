@@ -248,6 +248,13 @@ export class UIController {
         case 'KeyE':
           game.setState(game.appState === 'env' ? 'playing' : 'env');
           break;
+        case 'F3':
+          e.preventDefault();
+          game.toggleDebugOverlay();
+          break;
+        case 'KeyV':
+          game.toggleTopDownCamera();
+          break;
         case 'KeyP':
         case 'Escape':
           if (game.appState === 'playing' || game.appState === 'paused') game.togglePause();

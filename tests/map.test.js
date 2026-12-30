@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { CoordinateConverter } from '../src/map/CoordinateConverter.js';
 import { classifyRoad, parseProcessedLayers } from '../src/map/MapParser.js';
 import { RoadGraph } from '../src/map/RoadGraph.js';
+import { buildRibbonGeometry } from '../src/map/RoadGenerator.js';
 import { CarPhysics } from '../src/vehicle/CarPhysics.js';
 import { DEFAULT_SETTINGS, CAR_COLORS } from '../src/utils/settings.js';
 
@@ -111,6 +112,39 @@ describe('CarPhysics & Settings', () => {
     expect(p.speed).toBe(0);
     expect(p.x).toBe(10);
     expect(p.gear).toBe('N');
+  });
+
+  it('generates upward-facing (+Y normal) road ribbon triangles with non-zero vertices', () => {
+    const geo = buildRibbonGeometry(
+      [
+        { x: 0, z: 0 },
+        { x: 0, z: -20 },
+        { x: 10, z: -40 },
+      ],
+      7.0,
+      0.08
+    );
+    expect(geo.attributes.position.count).toBe(6);
+    expect(geo.index.count).toBe(12); // 4 triangles
+
+    const pos = geo.attributes.position;
+    const idx = geo.index.array;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t];
+      const b = idx[t + 1];
+      const c = idx[t + 2];
+      const e1x = pos.getX(b) - pos.getX(a);
+      const e1y = pos.getY(b) - pos.getY(a);
+      const e1z = pos.getZ(b) - pos.getZ(a);
+      const e2x = pos.getX(c) - pos.getX(a);
+      const e2y = pos.getY(c) - pos.getY(a);
+      const e2z = pos.getZ(c) - pos.getZ(a);
+      const ny = e1z * e2x - e1x * e2z; // Y component of e1 x e2
+      expect(e1y).toBe(0);
+      expect(e2y).toBe(0);
+      expect(ny).toBeGreaterThan(0); // Must face UP (+Y), never backface-culled!
+    }
+    geo.dispose();
   });
 
   it('defines valid default settings and 6 metallic car colors', () => {

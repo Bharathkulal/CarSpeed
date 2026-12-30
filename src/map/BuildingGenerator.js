@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const WALL_COLORS = [0xece2ce, 0xe8d5c2, 0xd8e2d2, 0xf2eee4, 0xdce4ee, 0xe3d6be];
-const ROOF_COLOR = 0xa8472e; // Coastal Karnataka Mangalore clay tile terracotta
+const ROOF_COLOR = 0xa8472e;
 
 function pick(arr, seed) {
   return arr[Math.abs(Math.floor(seed)) % arr.length];
@@ -10,19 +10,24 @@ function pick(arr, seed) {
 /**
  * Generates:
  * 1) Real mapped OpenStreetMap building footprints extruded with accurate orientation & height.
- * 2) Subtle decorative village-style Mangalore-tiled houses & compound walls beside roads
- *    where NO mapped footprint already exists (clearly procedural scenery).
+ * 2) Decorative coastal Karnataka Mangalore-tiled village houses & compound walls beside roads
+ *    across ALL mapped villages (including Gudde Angadi, Bidkal Katte, Basruru, Kundapura, etc.),
+ *    never overlapping roads or existing mapped footprints.
  */
 export class BuildingGenerator {
-  constructor(buildings, roadGraph, scene) {
+  constructor(buildings, roadGraph, scene, places = []) {
     this.scene = scene;
+    this.places = places;
     this.group = new THREE.Group();
+    this.group.name = 'buildings-group';
     this.scene.add(this.group);
-    this.colliders = []; // { x, z, radius }
+    this.colliders = [];
+    this.mappedCount = 0;
+    this.proceduralCount = 0;
 
     this.mats = {
-      tileRoof: new THREE.MeshStandardMaterial({ color: ROOF_COLOR, roughness: 0.82 }),
-      flatRoof: new THREE.MeshStandardMaterial({ color: 0x6f757d, roughness: 0.9 }),
+      tileRoof: new THREE.MeshStandardMaterial({ color: ROOF_COLOR, roughness: 0.82, side: THREE.DoubleSide }),
+      flatRoof: new THREE.MeshStandardMaterial({ color: 0x6f757d, roughness: 0.9, side: THREE.DoubleSide }),
       glass: new THREE.MeshStandardMaterial({ color: 0x1e354d, roughness: 0.18, metalness: 0.65 }),
       door: new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.8 }),
       compound: new THREE.MeshStandardMaterial({ color: 0xdfd3be, roughness: 0.92 }),
@@ -56,7 +61,7 @@ export class BuildingGenerator {
       const roofGeo = new THREE.ShapeGeometry(shape);
       roofGeo.rotateX(-Math.PI / 2);
       const roof = new THREE.Mesh(roofGeo, isFlat ? this.mats.flatRoof : this.mats.tileRoof);
-      roof.position.y = b.height + 0.04;
+      roof.position.y = b.height + 0.05;
       this.group.add(roof);
 
       this.colliders.push({
@@ -64,6 +69,7 @@ export class BuildingGenerator {
         z: b.center.z,
         radius: Math.max(2.6, Math.min(b.width, b.depth) * 0.45),
       });
+      this.mappedCount++;
     });
   }
 
@@ -71,7 +77,7 @@ export class BuildingGenerator {
     const g = new THREE.Group();
     const w = 6.2 + (seed % 3) * 1.1;
     const d = 5.4 + (seed % 2) * 1.2;
-    const h = seed % 5 === 0 ? 5.6 : 3.2;
+    const h = seed % 5 === 0 ? 5.6 : 3.3;
 
     const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), pick(this.mats.walls, seed));
     wall.position.y = h * 0.5;
@@ -86,7 +92,6 @@ export class BuildingGenerator {
     roof.castShadow = true;
     g.add(roof);
 
-    // Door & windows
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.0, 0.12), this.mats.door);
     door.position.set(0, 1.0, d * 0.5 + 0.03);
     g.add(door);
@@ -115,30 +120,44 @@ export class BuildingGenerator {
   }
 
   /**
-   * Places decorative Mangalore-tiled houses strictly beside roads within the starting corridor,
-   * never overlapping any road or existing mapped building footprint.
+   * Distributes decorative village houses evenly around EVERY mapped village hub
+   * so no town/village looks bare when explored or fast-traveled to.
    */
   buildProceduralVillageHouses(roadGraph, mappedBuildings) {
-    let placed = 0;
-    const maxHouses = 65;
+    const hubs = [{ name: 'Origin', x: 0, z: 0 }, ...this.places];
+    const perHubLimit = 10;
+    const hubCounts = new Map();
 
-    for (let i = 0; i < roadGraph.segments.length && placed < maxHouses; i += 9) {
+    for (let i = 0; i < roadGraph.segments.length; i += 4) {
       const s = roadGraph.segments[i];
       if (s.tier < 1) continue;
       const mx = (s.ax + s.bx) * 0.5;
       const mz = (s.az + s.bz) * 0.5;
-      if (Math.hypot(mx, mz) > 2200) continue;
+
+      // Match nearest village hub within 650m
+      let hub = null;
+      let bestD = 650;
+      for (const h of hubs) {
+        const d = Math.hypot(mx - h.x, mz - h.z);
+        if (d < bestD) {
+          bestD = d;
+          hub = h;
+        }
+      }
+      if (!hub) continue;
+      const count = hubCounts.get(hub.name) || 0;
+      if (count >= perHubLimit) continue;
 
       const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
       if (len < 6) continue;
       const nx = -(s.bz - s.az) / len;
       const nz = (s.bx - s.ax) / len;
       const side = i % 2 === 0 ? 1 : -1;
-      const dist = s.halfWidth + 10.5 + (i % 3) * 2.2;
+      const dist = s.halfWidth + 9.5 + (i % 3) * 2.0;
       const hx = mx + nx * side * dist;
       const hz = mz + nz * side * dist;
 
-      if (roadGraph.isNearRoad(hx, hz, 6.2)) continue;
+      if (roadGraph.isNearRoad(hx, hz, 5.5)) continue;
 
       let overlaps = false;
       for (const b of mappedBuildings) {
@@ -150,19 +169,20 @@ export class BuildingGenerator {
       if (overlaps) continue;
 
       for (const c of this.colliders) {
-        if (Math.hypot(hx - c.x, hz - c.z) < c.radius + 10.5) {
+        if (Math.hypot(hx - c.x, hz - c.z) < c.radius + 11) {
           overlaps = true;
           break;
         }
       }
       if (overlaps) continue;
 
-      const { group: h, radius } = this.createVillageHouse(i + placed);
+      const { group: h, radius } = this.createVillageHouse(i + this.proceduralCount);
       h.position.set(hx, 0, hz);
       h.rotation.y = side === 1 ? s.heading - Math.PI * 0.5 : s.heading + Math.PI * 0.5;
       this.group.add(h);
       this.colliders.push({ x: hx, z: hz, radius: radius * 0.85 });
-      placed++;
+      hubCounts.set(hub.name, count + 1);
+      this.proceduralCount++;
     }
   }
 

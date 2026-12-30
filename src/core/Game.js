@@ -13,6 +13,7 @@ import { WeatherSystem } from '../environment/WeatherSystem.js';
 import { VegetationSystem } from '../environment/VegetationSystem.js';
 import { CameraController } from '../camera/CameraController.js';
 import { TrafficSystem } from '../traffic/TrafficSystem.js';
+import { DebugOverlay } from '../utils/DebugOverlay.js';
 import { CAR_COLORS, loadSettings, saveSettings, resetSettings } from '../utils/settings.js';
 
 export function isWebGLAvailable() {
@@ -47,12 +48,14 @@ export class NammaDrive4DGame {
       antialias: this.settings.graphicsQuality !== 'low',
       powerPreference: 'high-performance',
     });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.container.appendChild(this.renderer.domElement);
+    this.debugOverlay = new DebugOverlay(this.scene);
 
     this.audio = new VehicleAudio();
     this.audio.setVolume(this.settings.soundVolume, this.settings.muted);
@@ -105,11 +108,11 @@ export class NammaDrive4DGame {
       this.ui.setLoadingProgress(0.7, 'Building road network & junctions...');
       this.roadGraph = new RoadGraph(this.mapData.roads);
       this.terrainGen = new TerrainGenerator(this.mapData.terrain, this.scene);
-      this.roadGen = new RoadGenerator(this.mapData.roads, this.roadGraph, this.scene);
+      this.roadGen = new RoadGenerator(this.mapData.roads, this.roadGraph, this.scene, this.mapData.places);
 
       this.ui.setLoadingProgress(0.82, 'Generating buildings & village shops...');
-      this.buildingGen = new BuildingGenerator(this.mapData.buildings, this.roadGraph, this.scene);
-      this.shopGen = new ShopGenerator(this.mapData.shops, this.mapData.amenities, this.roadGraph, this.scene);
+      this.buildingGen = new BuildingGenerator(this.mapData.buildings, this.roadGraph, this.scene, this.mapData.places);
+      this.shopGen = new ShopGenerator(this.mapData.shops, this.mapData.amenities, this.roadGraph, this.scene, this.mapData.places);
 
       this.ui.setLoadingProgress(0.9, 'Preparing vegetation & traffic...');
       const vegMult =
@@ -120,12 +123,15 @@ export class NammaDrive4DGame {
             : this.settings.graphicsQuality === 'ultra'
               ? 1.75
               : 1.0;
-      this.vegetation = new VegetationSystem(this.roadGraph, this.buildingGen.colliders, this.scene, vegMult);
+      this.vegetation = new VegetationSystem(this.roadGraph, this.buildingGen.colliders, this.scene, vegMult, this.mapData.places);
       this.traffic = new TrafficSystem(this.roadGraph, this.scene, this.settings.trafficDensity);
 
       this.ui.setLoadingProgress(0.96, 'Preparing vehicle on mapped road...');
-      const spawn = this.roadGraph.getDefaultSpawn();
+      const spawn = this.roadGraph.findSafeSpawnPoint(0, 0);
+      this.spawnInfo = spawn;
       this.physics.reset(spawn);
+      this.cameraCtrl.snapTo(this.physics);
+      this.debugOverlay.build(this.mapData, this.roadGraph, spawn);
       this.ui.onMapReady(this.mapData, this.settings);
 
       this.ui.setLoadingProgress(1.0, 'Ready to drive.');
@@ -206,7 +212,9 @@ export class NammaDrive4DGame {
     this.audio.unlock();
     this.audio.playClick();
     this.appState = next;
-    if (next !== 'playing') {
+    if (next === 'playing') {
+      this.cameraCtrl.snapTo(this.physics);
+    } else {
       this.input.forward = this.input.backward = this.input.left = this.input.right = this.input.handbrake = false;
     }
     this.ui.setAppState(next);
@@ -219,16 +227,27 @@ export class NammaDrive4DGame {
 
   resetCar() {
     if (!this.roadGraph) return;
-    const nearest = this.roadGraph.findNearestValidRoad(this.physics.x, this.physics.z);
+    const nearest = this.roadGraph.findNearestDriveableRoad(this.physics.x, this.physics.z);
     this.physics.reset(nearest);
+    this.cameraCtrl.snapTo(this.physics);
     this.audio.playClick();
   }
 
   fastTravelToPlace(place) {
     if (!this.roadGraph || !place) return;
-    const road = this.roadGraph.findNearestValidRoad(place.x, place.z);
+    const road = this.roadGraph.findNearestDriveableRoad(place.x, place.z);
     this.physics.reset(road);
+    this.cameraCtrl.snapTo(this.physics);
     this.setState('playing');
+  }
+
+  toggleDebugOverlay() {
+    if (this.debugOverlay) this.debugOverlay.toggle();
+  }
+
+  toggleTopDownCamera() {
+    this.cameraCtrl.toggleTopDown();
+    this.audio.playClick();
   }
 
   toggleHeadlights() {
@@ -329,6 +348,28 @@ export class NammaDrive4DGame {
     this.renderer.render(this.scene, this.camera);
 
     const geo = this.mapData ? this.mapData.converter.toGeo(this.physics.x, this.physics.z) : { lat: 0, lon: 0 };
+    if (this.debugOverlay && this.debugOverlay.enabled && this.roadGraph) {
+      const q = this.roadGraph.querySurface(this.physics.x, this.physics.z);
+      this.debugOverlay.update({
+        lat: geo.lat,
+        lon: geo.lon,
+        x: this.physics.x,
+        z: this.physics.z,
+        heading: this.physics.heading,
+        surface: q.surface,
+        roadType: q.seg?.type,
+        nearestDist: q.dist,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        roads: this.roadGen?.renderedRoadCount || 0,
+        junctions: this.roadGraph.junctions.length,
+        mappedBldgs: this.buildingGen?.mappedCount || 0,
+        procBldgs: this.buildingGen?.proceduralCount || 0,
+        mappedShops: this.shopGen?.mappedShopCount || 0,
+        demoShops: this.shopGen?.demoShopCount || 0,
+      });
+    }
     this.ui.updateHUD({
       speedKmh: this.physics.getSpeedKmh(),
       gear: this.physics.gear,
@@ -360,6 +401,7 @@ export class NammaDrive4DGame {
     if (this.shopGen) this.shopGen.dispose();
     if (this.vegetation) this.vegetation.dispose();
     if (this.traffic) this.traffic.dispose();
+    if (this.debugOverlay) this.debugOverlay.dispose();
     this.renderer.dispose();
   }
 }
