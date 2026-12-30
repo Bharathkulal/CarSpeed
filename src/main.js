@@ -1,22 +1,21 @@
-import './style.css';
-import { NammaDriveEngine, isWebGLAvailable } from './game/engine.js';
-import { UIManager } from './ui/ui.js';
+import './styles/main.css';
+import { NammaDrive4DGame, isWebGLAvailable } from './core/Game.js';
+import { UIController } from './ui/HUD.js';
 
 function bootstrap() {
   const container = document.getElementById('game-canvas');
-  const ui = new UIManager();
+  const ui = new UIController();
 
   if (!isWebGLAvailable()) {
-    ui.showWebGLError(
-      'WebGL is unavailable in this browser. Please enable hardware acceleration or use a modern browser to explore NAMMA DRIVE 3D.'
-    );
+    ui.showLoadingError('WebGL is not supported in this browser. Please enable hardware acceleration.');
     return;
   }
 
-  const engine = new NammaDriveEngine(container, ui);
-  ui.bindEngine(engine);
+  const game = new NammaDrive4DGame(container, ui);
+  ui.bindGame(game);
+  game.init();
 
-  window.addEventListener('beforeunload', () => engine.dispose());
+  window.addEventListener('beforeunload', () => game.dispose());
 }
 
 bootstrap();

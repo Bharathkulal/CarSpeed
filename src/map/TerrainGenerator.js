@@ -5,26 +5,37 @@ function createGrassTexture() {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#4c7e42';
+  // Rich natural coastal Karnataka muted grass base (not neon green)
+  ctx.fillStyle = '#476d3b';
   ctx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 6500; i++) {
+  for (let i = 0; i < 9000; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const laterite = Math.random() < 0.08;
-    ctx.fillStyle = laterite
-      ? `rgba(146,84,54,${0.12 + Math.random() * 0.16})`
-      : `rgba(${56 + Math.floor(Math.random() * 40)},${108 + Math.floor(Math.random() * 44)},${48 + Math.floor(Math.random() * 26)},0.32)`;
-    ctx.fillRect(x, y, 4 + Math.random() * 5, 4 + Math.random() * 5);
+    const roll = Math.random();
+    if (roll < 0.1) {
+      // Red laterite soil patches
+      ctx.fillStyle = `rgba(142, 82, 52, ${0.14 + Math.random() * 0.2})`;
+    } else if (roll < 0.22) {
+      // Sun-warmed dry grass tuft
+      ctx.fillStyle = `rgba(128, 134, 72, ${0.16 + Math.random() * 0.16})`;
+    } else {
+      ctx.fillStyle = `rgba(${52 + Math.floor(Math.random() * 38)},${96 + Math.floor(Math.random() * 42)},${44 + Math.floor(Math.random() * 24)},0.34)`;
+    }
+    ctx.fillRect(x, y, 3 + Math.random() * 6, 3 + Math.random() * 6);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(160, 160);
+  tex.repeat.set(220, 220);
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
+/**
+ * Builds an UPWARD-FACING (+Y normal, CCW winding) ribbon along stream/river points.
+ */
 function buildStreamRibbon(pts, width, y) {
   const half = width * 0.5;
   const pos = [];
@@ -45,7 +56,8 @@ function buildStreamRibbon(pts, width, y) {
     norm.push(0, 1, 0, 0, 1, 0);
     if (i < pts.length - 1) {
       const a = i * 2;
-      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+      // Verified CCW upward winding: (a+1 - a) x (a+2 - a) = +Y
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -63,27 +75,34 @@ export class TerrainGenerator {
   constructor(terrainFeatures, scene) {
     this.scene = scene;
     this.group = new THREE.Group();
+    this.group.name = 'terrain-group';
     this.scene.add(this.group);
 
     this.grassTex = createGrassTexture();
     this.mats = {
-      grass: new THREE.MeshStandardMaterial({ map: this.grassTex, roughness: 0.96 }),
-      water: new THREE.MeshStandardMaterial({ color: 0x26799e, roughness: 0.14, metalness: 0.35 }),
-      wetland: new THREE.MeshStandardMaterial({ color: 0x4b7f58, roughness: 0.9 }),
-      forest: new THREE.MeshStandardMaterial({ color: 0x2d5e31, roughness: 0.95 }),
-      recreation: new THREE.MeshStandardMaterial({ color: 0x5ea348, roughness: 0.92 }),
-      industrial: new THREE.MeshStandardMaterial({ color: 0x8b7e74, roughness: 0.94 }),
-      hill: new THREE.MeshStandardMaterial({ color: 0x3b6944, roughness: 0.98, flatShading: true }),
+      grass: new THREE.MeshStandardMaterial({ map: this.grassTex, roughness: 0.97, metalness: 0.0 }),
+      water: new THREE.MeshStandardMaterial({
+        color: 0x26799e,
+        roughness: 0.14,
+        metalness: 0.35,
+        side: THREE.DoubleSide,
+      }),
+      wetland: new THREE.MeshStandardMaterial({ color: 0x456e4d, roughness: 0.92, side: THREE.DoubleSide }),
+      forest: new THREE.MeshStandardMaterial({ color: 0x2d542f, roughness: 0.95, side: THREE.DoubleSide }),
+      recreation: new THREE.MeshStandardMaterial({ color: 0x548c42, roughness: 0.92, side: THREE.DoubleSide }),
+      industrial: new THREE.MeshStandardMaterial({ color: 0x8b7e74, roughness: 0.94, side: THREE.DoubleSide }),
+      hill: new THREE.MeshStandardMaterial({ color: 0x3b6342, roughness: 0.98, flatShading: true }),
     };
 
     this.build(terrainFeatures || []);
   }
 
   build(features) {
-    // Expansive ground plane covering full merged OSM extent
-    const groundGeo = new THREE.PlaneGeometry(32000, 32000);
+    // Terrain sits cleanly at Y = 0.00 (below roads at Y = 0.08+)
+    const groundGeo = new THREE.PlaneGeometry(36000, 36000);
     groundGeo.rotateX(-Math.PI / 2);
     const ground = new THREE.Mesh(groundGeo, this.mats.grass);
+    ground.position.y = 0.0;
     ground.receiveShadow = true;
     this.group.add(ground);
 
@@ -100,10 +119,10 @@ export class TerrainGenerator {
         geo.rotateX(-Math.PI / 2);
 
         let mat = this.mats.wetland;
-        let y = 0.02;
+        let y = 0.015;
         if (f.kind === 'water' || f.kind === 'beach') {
           mat = f.kind === 'beach' ? this.mats.industrial : this.mats.water;
-          y = 0.016;
+          y = 0.018;
         } else if (f.kind === 'forest' || f.kind === 'wood') {
           mat = this.mats.forest;
         } else if (f.kind === 'recreation_ground') {
@@ -118,20 +137,20 @@ export class TerrainGenerator {
         this.group.add(mesh);
       } else if (f.geomType === 'LineString' && f.points.length >= 2) {
         const w = f.kind === 'river' ? 22 : f.kind === 'stream' ? 5.5 : 8;
-        const geo = buildStreamRibbon(f.points, w, 0.018);
+        const geo = buildStreamRibbon(f.points, w, 0.02);
         const mesh = new THREE.Mesh(geo, this.mats.water);
         mesh.receiveShadow = true;
         this.group.add(mesh);
       }
     }
 
-    // Subtle distant Western Ghats backdrop hills far outside the road network
+    // Subtle distant Western Ghats horizon hills
     const hillGeo = new THREE.ConeGeometry(1, 1, 7);
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      const dist = 7500 + (i % 3) * 1400;
-      const h = 160 + (i % 5) * 70;
-      const r = 900 + (i % 4) * 320;
+      const dist = 11500 + (i % 3) * 1800;
+      const h = 210 + (i % 5) * 90;
+      const r = 1100 + (i % 4) * 380;
       const hill = new THREE.Mesh(hillGeo, this.mats.hill);
       hill.scale.set(r, h, r * 0.8);
       hill.position.set(Math.cos(a) * dist, h * 0.35, Math.sin(a) * dist);
